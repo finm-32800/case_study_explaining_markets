@@ -303,7 +303,7 @@ serve = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chartbook", specifier = ">=0.5.0" },
+    { name = "chartbook", specifier = ">=0.6.0" },
     { name = "doit", specifier = "==0.37.0" },
     { name = "ipykernel", specifier = "==7.3.0" },
     { name = "ipython", specifier = "==9.8.0" },
@@ -421,7 +421,7 @@ wheels = [
 
 [[package]]
 name = "chartbook"
-version = "0.5.1"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ablog" },
@@ -456,9 +456,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "tomlkit" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ce/a4/306c6eb247a04ed9e3c051d5285761f21ef28103df1f4f8f74584ff9c59e/chartbook-0.5.1.tar.gz", hash = "sha256:865e373838df75bf11cab0372f267c8eed1ccce5637447c0485b8cd87fff357f", size = 12031863, upload-time = "2026-11-03T13:16:54.617Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/56/c124eca0cb48ffa24b22dca888ae6536002f4b58af61edd243381efd4250/chartbook-0.6.0.tar.gz", hash = "sha256:cbfc08f016a1516a6155810c01c933bb5097e2ea8bbe7ae6c91f5f9fd43b20a0", size = 15603282, upload-time = "2026-12-01T02:15:33.72Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/5e/2a44440d7705384b56f5930e401caaf2ae183449c0a96eec18b61fdc9d4f/chartbook-0.5.1-py3-none-any.whl", hash = "sha256:b5b437271bcd8f6657053ff56e05d118cdf70e6ad111471d9d041975bb351d22", size = 12141295, upload-time = "2026-11-03T13:16:57.766Z" },
+    { url = "https://files.pythonhosted.org/packages/19/7d/8179f55dbcad4180237e0b1504e9063940c17326b5374851980a1bc7346b/chartbook-0.6.0-py3-none-any.whl", hash = "sha256:a69d289578397d6cb37c0c803da24dd50ff7183ff648adb6b0a4a0c09adefe5b", size = 15762946, upload-time = "2026-12-01T02:15:37.348Z" },
 ]
 
 [[package]]

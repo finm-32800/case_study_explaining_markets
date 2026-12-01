@@ -23,7 +23,7 @@ dependencies = [
     # Pipeline and configuration
     "doit==0.37.0",
     "python-decouple==3.8",
-    "chartbook>=0.5.0",
+    "chartbook>=0.6.0",
     # Notebooks
     "jupytext==1.19.5",
     "nbconvert==7.17.1",
