@@ -8,8 +8,17 @@ number from 0 to 1: where the stock's next-day reaction will rank among the
 quarter's announcements. The score is what your number adds to the earnings
 surprise.
 
-This case study builds a complete entry from the course's tools. It is the
-capstone of FINM 32800:
+**This is a teaching example, not a competitive entry.** It shows how to
+build an entry that uses no LLM: a data pipeline, a backtest, and a small
+ridge regression, served through the organizers'
+[starter](https://github.com/explaining-markets/starter-modal). It scores a
+ΔR² of about 0.008 per quarter in the backtest; the leading live entries,
+which read the announcement with language models, score about 0.2. The
+starter on its own, with an OpenAI key, is already a working LLM entry.
+This repository replaces its `predict` with one that needs no LLM, to show
+the pipeline around it.
+
+The case study is the capstone of FINM 32800 and uses the course's tools:
 
 | Piece | Course week |
 |---|---|
