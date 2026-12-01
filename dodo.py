@@ -101,7 +101,8 @@ def task_build_events():
     return {
         "actions": ["python ./src/build_events.py"],
         "targets": [DATA_DIR / "events.parquet", DATA_DIR / "trading_days.parquet"],
-        "file_dep": ["./src/build_events.py", *pull_crsp.targets(), *pull_ibes.targets()],
+        "file_dep": ["./src/build_events.py", "./src/pull_crsp.py", "./src/pull_ibes.py",
+                     *pull_crsp.targets(), *pull_ibes.targets()],
         "verbosity": 2,
         "clean": True,
     }
@@ -112,7 +113,9 @@ def task_features():
     return {
         "actions": ["python ./src/features.py"],
         "targets": [DATA_DIR / "features.parquet"],
-        "file_dep": ["./src/features.py", DATA_DIR / "events.parquet"],
+        "file_dep": ["./src/features.py", "./src/build_events.py", "./src/pull_crsp.py",
+                     DATA_DIR / "events.parquet", DATA_DIR / "trading_days.parquet",
+                     *pull_crsp.targets()],
         "verbosity": 2,
         "clean": True,
     }
@@ -123,9 +126,13 @@ def task_backtest():
     return {
         "actions": ["python ./src/backtest.py"],
         "targets": [OUTPUT_DIR / "backtest" / "quarterly.parquet",
-                    OUTPUT_DIR / "backtest" / "summary.csv"],
+                    OUTPUT_DIR / "backtest" / "summary.csv",
+                    OUTPUT_DIR / "backtest" / "noise.csv",
+                    OUTPUT_DIR / "backtest" / "run_info.json",
+                    OUTPUT_DIR / "backtest" / "predictions.parquet"],
         "file_dep": ["./src/backtest.py", "./src/scoring.py", "./src/features.py",
-                     DATA_DIR / "events.parquet", DATA_DIR / "features.parquet"],
+                     "./src/build_events.py", DATA_DIR / "events.parquet",
+                     DATA_DIR / "features.parquet"],
         "verbosity": 2,
         "clean": True,
     }
@@ -136,8 +143,11 @@ def task_train_production():
     return {
         "actions": ["python ./src/train_production.py"],
         "targets": [OUTPUT_DIR / "model" / "model.json", OUTPUT_DIR / "model" / "manifest.json"],
-        "file_dep": ["./src/train_production.py", "./src/backtest.py",
-                     OUTPUT_DIR / "backtest" / "summary.csv"],
+        "file_dep": ["./src/train_production.py", "./src/backtest.py", "./src/features.py",
+                     "./src/build_events.py", "./src/scoring.py",
+                     DATA_DIR / "events.parquet", DATA_DIR / "features.parquet",
+                     OUTPUT_DIR / "backtest" / "summary.csv",
+                     OUTPUT_DIR / "backtest" / "run_info.json"],
         "verbosity": 2,
         "clean": True,
     }
@@ -147,19 +157,29 @@ def task_live_features():
     """The nightly job (not a default task): today's features from Compustat."""
     return {
         "actions": ["python ./src/build_live_features.py"],
-        "file_dep": ["./src/build_live_features.py", DATA_DIR / "events.parquet"],
+        "file_dep": ["./src/build_live_features.py", "./src/features.py", "./src/build_events.py",
+                     "./src/pull_crsp.py", DATA_DIR / "events.parquet"],
         "targets": [OUTPUT_DIR / "live" / "live_features.parquet"],
         "uptodate": [False],  # always runs: it is about today
         "verbosity": 2,
     }
 
 
+# Everything a guide reads: the code it imports and the files it loads.
 RESULTS = [
+    "./src/figures.py",
+    "./src/build_events.py",
+    "./src/features.py",
+    "./src/backtest.py",
+    "./src/scoring.py",
     DATA_DIR / "events.parquet",
     DATA_DIR / "features.parquet",
     OUTPUT_DIR / "backtest" / "quarterly.parquet",
+    OUTPUT_DIR / "backtest" / "summary.csv",
+    OUTPUT_DIR / "backtest" / "noise.csv",
+    OUTPUT_DIR / "model" / "model.json",
     OUTPUT_DIR / "model" / "manifest.json",
-    "./src/figures.py",
+    OUTPUT_DIR / "mlflow.db",
 ]
 notebook_tasks = {
     "01_the_competition_ipynb": {"path": "./src/01_the_competition_ipynb.py"},
