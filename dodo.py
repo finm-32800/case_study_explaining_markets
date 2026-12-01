@@ -9,8 +9,8 @@ like a Makefile, but is Python-based.
    knowledge cutoff, effective day, outcome (car1) and surprise.
 3. features: point-in-time features for every event, at every lag in the
    lag sweep.
-4. backtest: the walk-forward of every model in `backtest.ARMS`, each run
-   logged to MLflow (`_output/mlflow.db`).
+4. backtest: the walk-forward of every model in `backtest.ARMS`, with its
+   results in `_output/backtest/`.
 5. train_production: the chosen recipe, fit on every event, written as
    `_output/model/model.json` with its manifest.
 6. run_notebooks, run_pytest.
@@ -122,7 +122,7 @@ def task_features():
 
 
 def task_backtest():
-    """Walk-forward backtest of every arm, logged to MLflow."""
+    """Walk-forward backtest of every arm."""
     return {
         "actions": ["python ./src/backtest.py"],
         "targets": [OUTPUT_DIR / "backtest" / "quarterly.parquet",
@@ -179,7 +179,7 @@ RESULTS = [
     OUTPUT_DIR / "backtest" / "noise.csv",
     OUTPUT_DIR / "model" / "model.json",
     OUTPUT_DIR / "model" / "manifest.json",
-    OUTPUT_DIR / "mlflow.db",
+    OUTPUT_DIR / "backtest" / "run_info.json",
 ]
 notebook_tasks = {
     "01_the_competition_ipynb": {"path": "./src/01_the_competition_ipynb.py"},

@@ -1,4 +1,4 @@
-"""A walk-forward backtest of every model in ``ARMS``, each run logged to MLflow.
+"""A walk-forward backtest of every model in ``ARMS``.
 
 For each test quarter, from ``FIRST_TEST_QUARTER`` to the last quarter of
 the event table:
@@ -16,12 +16,11 @@ Features enter the models as ranks against the *training* sample, never
 against the test quarter: a live event cannot see the rest of its quarter,
 so a transform that needs the whole quarter could not be served.
 
-Every arm is one MLflow run with its parameters (model, features, lags,
-training window), its metrics (mean score, standard error, the score of
-each quarter as a step), the data fingerprint and the git commit as tags,
-and the per-quarter table as an artifact. The runs land in
-``_output/mlflow.db``; ``uv run mlflow ui --backend-store-uri
-sqlite:///_output/mlflow.db`` opens them in a browser.
+The results go to ``_output/backtest/``: ``summary.csv`` (one row per
+model: mean score, standard error, share of quarters above zero),
+``quarterly.parquet`` (every model's score in every quarter), and
+``run_info.json`` (the data fingerprint and the git commit, so that a result
+can be traced to the data and code that produced it).
 
     python ./src/backtest.py
 """
@@ -29,7 +28,7 @@ sqlite:///_output/mlflow.db`` opens them in a browser.
 import hashlib
 import json
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -45,9 +44,6 @@ from settings import config
 DATA_DIR = Path(config("DATA_DIR"))
 OUTPUT_DIR = Path(config("OUTPUT_DIR"))
 BACKTEST_DIR = OUTPUT_DIR / "backtest"
-MLFLOW_URI = f"sqlite:///{OUTPUT_DIR / 'mlflow.db'}"
-MLFLOW_ARTIFACTS = (OUTPUT_DIR / "mlartifacts").as_uri()
-EXPERIMENT = "explaining_markets_backtest"
 
 FIRST_TEST_QUARTER = "2016Q1"
 TRAIN_EMBARGO_DAYS = 60
@@ -56,7 +52,7 @@ TRAIN_EMBARGO_DAYS = 60
 @dataclass(frozen=True)
 class Arm:
     """One model to backtest. Everything that changes the result is a field,
-    and every field is logged as an MLflow parameter."""
+    so two arms that differ in any setting have different names."""
 
     name: str
     model: str = "ridge"  # "ridge", "hgb", "random", or "constant"
@@ -76,11 +72,11 @@ ARMS = [
     Arm("hgb_all", model="hgb", group="model"),
     Arm("ridge_all_residual", target="residual", group="model"),
     Arm("hgb_all_residual", model="hgb", target="residual", group="model"),
-    Arm("ridge_all_lag0", price_lag=0, group="lag"),
-    Arm("ridge_all_lag21", price_lag=21, group="lag"),
-    Arm("ridge_all_lag42", price_lag=42, group="lag"),
-    Arm("ridge_all_rolling12q", window="rolling_12q", group="cadence"),
-    Arm("ridge_all_frozen2018", window="frozen_2018", group="cadence"),
+    Arm("lag0", target="residual", price_lag=0, group="lag"),
+    Arm("lag21", target="residual", price_lag=21, group="lag"),
+    Arm("lag42", target="residual", price_lag=42, group="lag"),
+    Arm("rolling_3y", target="residual", window="rolling_12q", group="cadence"),
+    Arm("fit_once_2018", target="residual", window="frozen_2018", group="cadence"),
 ]
 #: The arm that ``train_production.py`` fits and serving loads.
 PRODUCTION_ARM = "ridge_all_residual"
@@ -201,15 +197,16 @@ def run_arm(arm, panel):
     return pd.DataFrame(rows), pd.concat(preds, ignore_index=True)
 
 
-NOISE_SIZES = (250, 500, 1000, 2000)
+NOISE_SIZES = (250, 500, 1000, 2500)
 
 
 def noise_table(panel, preds, arm_name, sizes=NOISE_SIZES, draws=200, seed=0):
     """How much one quarter's score moves when the same model meets other events.
 
-    For each test quarter, draw ``n`` of its events at random, score the
-    arm's predictions on them, repeat; the standard deviation across draws,
-    averaged over quarters, is the noise in a leaderboard of ``n`` events.
+    For each test quarter, draw ``n`` of its events at random, with
+    replacement (a bootstrap), score the arm's predictions on them, and
+    repeat ``draws`` times; the standard deviation across draws, averaged
+    over quarters, is the noise in a leaderboard of ``n`` events.
     """
     rng = np.random.default_rng(seed)
     d = panel[["event_id", "quarter", "y", "s"]].merge(
@@ -223,7 +220,7 @@ def noise_table(panel, preds, arm_name, sizes=NOISE_SIZES, draws=200, seed=0):
             p, sv, yv = g["prediction"].to_numpy(), g["s"].to_numpy(), g["y"].to_numpy()
             scores = []
             for _ in range(draws):
-                i = rng.choice(len(g), size=n, replace=False)
+                i = rng.choice(len(g), size=n, replace=True)
                 scores.append(fast_delta_r2(p[i], sv[i], yv[i]))
             sds.append(np.std(scores))
         rows.append({"n_events": n, "sd_delta_r2": float(np.mean(sds)), "n_quarters": len(sds)})
@@ -263,41 +260,6 @@ def git_commit():
         return "uncommitted"
 
 
-def mlflow_setup():
-    import os
-
-    os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
-    import mlflow
-
-    mlflow.set_tracking_uri(MLFLOW_URI)
-    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
-        mlflow.create_experiment(EXPERIMENT, artifact_location=MLFLOW_ARTIFACTS)
-    mlflow.set_experiment(EXPERIMENT)
-    return mlflow
-
-
-def log_arm(mlflow, arm, quarterly, fingerprint, commit):
-    with mlflow.start_run(run_name=arm.name):
-        params = asdict(arm)
-        params["feature_set"] = ",".join(arm.feature_set) or "(none)"
-        params["first_test_quarter"] = FIRST_TEST_QUARTER
-        params["train_embargo_days"] = TRAIN_EMBARGO_DAYS
-        params["ibes_lag_days"] = features.IBES_LAG_DAYS
-        mlflow.log_params(params)
-        mlflow.set_tags({"data_fingerprint": fingerprint, "git_commit": commit, "group": arm.group})
-        s = quarterly["delta_r2"]
-        mlflow.log_metrics({
-            "mean_delta_r2": float(s.mean()),
-            "se": float(s.std() / np.sqrt(s.count())),
-            "share_positive": float((s > 0).mean()),
-        })
-        for step, value in enumerate(s):
-            mlflow.log_metric("delta_r2_quarter", float(value), step=step)
-        path = BACKTEST_DIR / f"quarterly_{arm.name}.csv"
-        quarterly.to_csv(path, index=False)
-        mlflow.log_artifact(str(path))
-
-
 def load_panel(price_lag):
     events = build_events.load_events()
     feats = features.load_features(price_lag=price_lag)
@@ -306,7 +268,6 @@ def load_panel(price_lag):
 
 def main():
     BACKTEST_DIR.mkdir(parents=True, exist_ok=True)
-    mlflow = mlflow_setup()
     fingerprint = data_fingerprint([DATA_DIR / "events.parquet", DATA_DIR / "features.parquet"])
     commit = git_commit()
     panels = {}
@@ -315,7 +276,6 @@ def main():
         if arm.price_lag not in panels:
             panels[arm.price_lag] = load_panel(arm.price_lag)
         quarterly, preds = run_arm(arm, panels[arm.price_lag])
-        log_arm(mlflow, arm, quarterly, fingerprint, commit)
         all_q.append(quarterly.assign(group=arm.group))
         all_p.append(preds)
         m = quarterly["delta_r2"].mean()

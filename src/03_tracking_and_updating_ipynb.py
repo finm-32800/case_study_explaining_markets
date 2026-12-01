@@ -13,35 +13,29 @@
 # ---
 
 # %% [markdown]
-# # 03. Tracking Experiments and Updating a Live Model
+# # 03. Recording Experiments and Updating a Live Model
 #
-# ```{admonition} In this guide
+# Guide 02 compared a dozen models. Once one of them is live, three questions
+# follow: which model is the server running, and where did it come from? When
+# a new model looks better, is it really better? How often should the live
+# model be refit? This guide answers each from the record the pipeline keeps.
+#
+# ```{admonition} Objective
 # :class: tip
-# **Every experiment is a run.** Its parameters, its data, its code, its
-# score, and its outputs are recorded together, by the pipeline, in MLflow.
+# Use the record the pipeline keeps to answer three questions about a live
+# model: where did it come from, is a new one really better, and how often
+# should it be refit.
 #
-# **A leaderboard of a few hundred events is mostly noise.** The model's
-# whole edge is smaller than the noise in one quarter of 500 events. Decide
-# with a backtest, not the leaderboard.
+# What you will see:
 #
-# **Refresh the data often; change the recipe rarely.** Refitting more
-# often barely moves the score; a deliberate, recorded promotion is the only
-# way a new recipe reaches the server.
+# - **Every model the pipeline fits is recorded:** its settings, its data, its
+#   code, and its score each quarter, by the pipeline itself.
+# - **One quarter of the leaderboard cannot tell two good models apart.** The
+#   noise in a quarter's score is a large share of the whole model's value.
+# - **Refit every quarter; change the recipe rarely.** Refitting helps a
+#   little; how much history you refit on does not matter.
 # ```
 #
-# Guide 02 compared a dozen models. Every one of them was run by
-# `uv run doit`, and every run was logged. This guide reads that log, and
-# asks the questions a contestant faces once the server is live: which run
-# is the one serving? Should it be refit every week? When is a new recipe
-# good enough to replace it?
-#
-# **Sections**
-#
-# - The run log: MLflow.
-# - From a run to the served model: the manifest.
-# - How noisy is a leaderboard?
-# - How often to refit.
-# - What reaches the server, and when.
 
 # %%
 import json
@@ -54,69 +48,89 @@ import figures
 
 pd.set_option("display.width", 160)
 pd.set_option("display.max_colwidth", 60)
+summary = pd.read_csv(backtest.BACKTEST_DIR / "summary.csv", index_col="arm")
 
 # %% [markdown]
-# ## The run log
+# ## The record of every model
 #
-# `src/backtest.py` wraps each model in `mlflow.start_run()` and logs four
-# kinds of thing:
+# A results table in a notebook loses information. Change a filter, run
+# again, and the old numbers are gone, or are still there with nothing saying
+# they came from different data. So the backtest writes its record to files,
+# every time it runs:
 #
-# - **Parameters**: every field of the `Arm` (model, features, target, lag,
-#   training window) and the pipeline's constants.
-# - **Metrics**: the mean score, its standard error, and the score of every
-#   quarter as a step.
-# - **Tags**: the git commit and a fingerprint of the input data, so that
-#   two runs can be compared only when they saw the same data.
-# - **Artifacts**: the per-quarter table.
+# - **the settings** of each model are its entry in `ARMS` in
+#   `src/backtest.py` (the model, the inputs, the target, the price delay, the
+#   refitting schedule), so they are in git;
+# - **the scores** are in `_output/backtest/summary.csv` (the average and its
+#   standard error) and `quarterly.parquet` (every quarter);
+# - **the data and the code** are in `run_info.json`: a fingerprint of the
+#   input data (a hash of the event and input files) and the git commit.
+#   Two results can be compared only when they saw the same data.
 #
-# The log is a SQLite file, `_output/mlflow.db`. Reading it back is one call;
-# `uv run mlflow ui --backend-store-uri sqlite:///_output/mlflow.db` opens
-# the same thing in a browser.
+# The table joins the settings to the scores, best first.
 
 # %%
-mlflow = backtest.mlflow_setup()
-runs = mlflow.search_runs(experiment_names=[backtest.EXPERIMENT], order_by=["start_time DESC"])
-runs = runs.drop_duplicates("tags.mlflow.runName")  # the latest run of each name
-cols = {
-    "tags.mlflow.runName": "run",
-    "params.model": "model",
-    "params.target": "target",
-    "params.price_lag": "lag",
-    "params.window": "window",
-    "metrics.mean_delta_r2": "mean ΔR²",
-    "metrics.se": "s.e.",
-    "tags.data_fingerprint": "data",
-    "tags.git_commit": "commit",
-}
-table = runs[list(cols)].rename(columns=cols)
-table = table[~table["run"].str.startswith("production")].sort_values("mean ΔR²", ascending=False)
-display(table.style.format({"mean ΔR²": "{:.4f}", "s.e.": "{:.4f}"}, na_rep="").hide(axis="index"))
+run_info = json.loads((backtest.BACKTEST_DIR / "run_info.json").read_text())
+settings = pd.DataFrame([{
+    "model": a.name, "kind": a.model, "target": a.target,
+    "price delay": a.price_lag, "refit on": a.window,
+} for a in backtest.ARMS]).set_index("model")
+table = settings.join(summary[["mean_delta_r2", "se"]]).rename(
+    columns={"mean_delta_r2": "mean ΔR²", "se": "s.e."})
+table = table.sort_values("mean ΔR²", ascending=False)
+display(table.style.format({"mean ΔR²": "{:.4f}", "s.e.": "{:.4f}"}, na_rep=""))
+print(f"data fingerprint {run_info['data_fingerprint']}, git commit {run_info['git_commit']}")
 
 # %% [markdown]
-# Every run in this table has the same `data` fingerprint, which is what
-# makes the column of scores comparable. Change the event table (move
-# `END_DATE`, fix a bug in a join) and the fingerprint changes: runs before
-# and after are no longer a comparison of models.
+# **Takeaway.** Read across a row for everything that produced a score. All
+# the models were run on the same data, from the same commit, so their scores
+# are a fair comparison. If the event table changed (a later `END_DATE`, a
+# fixed join), the fingerprint would change, and results before and after
+# could no longer be compared.
+
+# %% [markdown]
+# ## The served model and its manifest
 #
-# ## From a run to the served model
-#
-# `src/train_production.py` refits the chosen recipe on every event and
-# writes two files. `model.json` is what the server loads. `manifest.json`
-# is how anyone, including the competition's auditors, can tell where it
-# came from. The rules require a model card that stays accurate while the
-# model changes; the manifest is its raw material.
+# `src/train_production.py` fits the chosen recipe once more, on every
+# announcement, and writes two files: `model.json`, which the server loads,
+# and `manifest.json`, which says where it came from. The competition
+# requires a *model card*, a public description of how each entry works,
+# kept accurate when the method changes. The manifest is what you write it
+# from.
 
 # %%
 manifest = json.loads((backtest.OUTPUT_DIR / "model" / "manifest.json").read_text())
-print(json.dumps({k: v for k, v in manifest.items() if k != "params"}, indent=2))
+display(pd.Series({
+    "recipe": manifest["recipe"],
+    "data window ends (END_DATE)": manifest["trained_through"],
+    "first announcement": manifest["first_event"],
+    "last scored day": manifest["last_event"],
+    "announcements": f"{manifest['n_events']:,}",
+    "data fingerprint": manifest["data_fingerprint"],
+    "git commit": manifest["git_commit"],
+    "backtest mean ΔR²": f"{manifest['backtest_mean_delta_r2']:.4f}",
+}, name="").to_frame())
 
 # %% [markdown]
-# ## How noisy is a leaderboard?
+# **Takeaway.** The model was fit on 178,110 announcements. The data window
+# ends September 30, 2026, but WRDS's copy of I/B/E/S ended with an
+# announcement on August 20, after the close, so the last scored day is
+# August 21 (guide 01). The fingerprint and the commit tie
+# the served model to the backtest that chose it.
 #
-# The live leaderboard scores a few hundred events a quarter. Take the
-# production model's predictions, draw a random subset of a quarter's events,
-# score it, repeat: the spread across draws is how much the score moves for
-# reasons that have nothing to do with the model.
+# *Promotion* is the deliberate step that makes a model the one the server
+# runs: copy these two files into the server's folder, redeploy, and update
+# the model card. `doit` never does this by itself.
+
+# %% [markdown]
+# ## How noisy is the leaderboard?
+#
+# The live leaderboard scores each entry on the quarter's announcements so
+# far: a few hundred in the first weeks, about 2,500 by the end. To see how
+# much luck moves a score of that size, take one quarter of the backtest,
+# draw that many of its announcements at random (with replacement), score the
+# served model's predictions on them, and repeat 200 times. The spread of
+# those 200 scores is the noise. The chart averages it over the 43 quarters.
 
 # %%
 noise = pd.read_csv(backtest.BACKTEST_DIR / "noise.csv")
@@ -124,67 +138,68 @@ figures.noise_by_sample_size(noise["n_events"], noise["sd_delta_r2"]);
 
 # %%
 edge = manifest["backtest_mean_delta_r2"]
-for _, r in noise.iterrows():
-    print(f"{int(r.n_events):>5,} events: s.d. of the score {r.sd_delta_r2:.4f} "
-          f"({r.sd_delta_r2 / edge:.1f} times the model's whole edge of {edge:.4f})")
+display(noise.assign(**{"share of the model's value": noise["sd_delta_r2"] / edge})
+        .rename(columns={"n_events": "announcements scored", "sd_delta_r2": "s.d. of the score"})
+        [["announcements scored", "s.d. of the score", "share of the model's value"]]
+        .style.format({"s.d. of the score": "{:.4f}", "share of the model's value": "{:.0%}"})
+        .hide(axis="index"))
 
 # %% [markdown]
-# With 500 events, one quarter's score moves by about as much as the model
-# is worth. A change to the recipe that looks like a win on the leaderboard
-# after a few weeks is, more often than not, luck. Two habits follow:
-#
-# - **Decide with the backtest**, over many quarters, and compare runs on the
-#   same data fingerprint.
-# - **Write the rule before you look.** "Promote if the new recipe beats the
-#   old one by two standard errors, paired by quarter, over the backtest" is
-#   a rule; "it looks better" is not.
-#
+# **Takeaway.** With 500 announcements, luck moves the score by about as much
+# as the model is worth (0.0084). Even with a full quarter of 2,500, it moves
+# by about 40% of it. A new model that pulls ahead on the leaderboard for a
+# few weeks has not shown it is better. Compare models on the backtest,
+# quarter by quarter over many quarters, and write the rule for switching
+# before looking at the result, for example: switch only if the new model is
+# ahead by two standard errors of the difference across quarters.
+
+# %% [markdown]
 # ## How often to refit
 #
-# Three schedules for the same recipe: refit every quarter on all past
-# events (expanding), refit every quarter on the last three years only
-# (rolling), and fit once on 2014 to 2018 and never again (frozen).
+# Three schedules for the served recipe: refit every quarter on all earlier
+# announcements (the served schedule), refit every quarter on the last three
+# years only, and fit once on 2014 to 2018 and never again.
 
 # %%
-summary = pd.read_csv(backtest.BACKTEST_DIR / "summary.csv", index_col="arm")
-cadence = ["ridge_all", "ridge_all_rolling12q", "ridge_all_frozen2018"]
+cadence = [backtest.PRODUCTION_ARM, "rolling_3y", "fit_once_2018"]
 figures.arm_bars(summary, cadence, {
-    "ridge_all": "refit every quarter, all history",
-    "ridge_all_rolling12q": "refit every quarter, last 3 years",
-    "ridge_all_frozen2018": "fit once, through 2018",
-}, title="Does refitting help?");
+    backtest.PRODUCTION_ARM: "refit every quarter, all history (served)",
+    "rolling_3y": "refit every quarter, last 3 years",
+    "fit_once_2018": "fit once, through 2018",
+}, title="Does refitting help?", highlight=backtest.PRODUCTION_ARM);
 
 # %% [markdown]
-# It hardly matters. The relationships this model uses (momentum, size,
-# volatility, the firm's own history) are stable, so seven more years of data
-# do not move the coefficients enough to change the ranking of stocks. What
-# does change every day is the **data**: the features of tomorrow's
-# announcers. So the routine of a live entry is:
+# **Takeaway.** Refitting helps, modestly: the model fit once and frozen
+# scores 0.0074 against 0.0084, and does worse in most quarters. How much
+# history it is refit on hardly matters (0.0086 on three years). The
+# relationships drift slowly, so a refit each quarter, when CRSP adds the
+# quarter's reactions, is enough.
+
+# %% [markdown]
+# ## The routine of a live entry
 #
-# | What | How often | Who runs it |
+# | What | How often | How |
 # |---|---|---|
-# | Rebuild the feature table from the latest prices | every night | a scheduler (`doit live_features`, from cron) |
-# | Refit the same recipe on newer events | each quarter, when CRSP adds one | `doit`, after moving `END_DATE` |
-# | Change the recipe | rarely, by a written rule | you, with the backtest and MLflow |
-# | Deploy | only after a promotion | you, by hand |
+# | Rebuild the inputs from the latest prices | every night | `doit live_features`, from `cron` |
+# | Refit the same recipe on newer announcements | each quarter | `doit`, after moving `END_DATE` |
+# | Change the recipe | rarely, by a rule written in advance | the backtest |
+# | Promote and deploy | only after a refit or a change | by hand |
 #
-# That table is most of what people mean by **MLOps**: the model is the
-# smallest part. The rest is knowing what is serving, where it came from,
-# what it was tested on, and what would have to be true to replace it.
+# The server itself (`serving/predict.py` in the case study, dropped into
+# the organizers' starter on Modal) only looks up last night's inputs and
+# applies `model.json`. The nightly inputs come from Compustat's daily prices
+# and the backtest's from CRSP, so the same input has two sources. An input
+# computed one way in the backtest and another way live is *train-serve
+# skew*. The nightly job (`src/build_live_features.py`) measures it each
+# time it runs. On November 30, 2026, over the 799,060 stock-days both sources
+# covered, their daily returns correlated at 0.965, not 1.
 #
-# ## What reaches the server
+# ```{admonition} Stop and discuss
+# :class: note
+# The two sources' returns correlate at 0.97. How would you find out which
+# stocks and days account for the gap, and what would you do about it?
+# ```
 #
-# The server (`serving/predict.py`, dropped into the organizers' Modal
-# starter) does almost nothing when an event arrives: it looks the ticker up
-# in last night's feature table and applies `model.json`. Everything slow
-# (pulling, joining, fitting) happened earlier, on a schedule. That split,
-# a batch pipeline that prepares and a thin server that answers, is the
-# usual shape of a deployed model, and the reason the 5-minute deadline is
-# never a worry here.
-#
-# The nightly table comes from a different source than the backtest
-# (Compustat's daily prices rather than CRSP's, because CRSP runs two months
-# behind), and two sources for one feature is a risk of **train-serve
-# skew**. The nightly job measures it each run: on the days both cover, the
-# two sources' daily returns correlate at about 0.97, not 1. A gap like that
-# is worth knowing about before it costs a quarter.
+# **Bottom line.** Keep a record of every model; judge models on the
+# backtest, not the leaderboard; refit each quarter; and promote by hand, with
+# the manifest and the model card updated together.

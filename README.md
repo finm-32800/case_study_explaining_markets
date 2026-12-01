@@ -17,7 +17,7 @@ capstone of FINM 32800:
 | `doit` pipeline, committed cutoff dates, `uv` | weeks 3 and 5 |
 | Point-in-time joins and publication lags | weeks 4 to 6, HW 3 |
 | A nightly job on a schedule | HW 3's monitor, week 9's cron |
-| Experiment tracking with MLflow, a promoted model | week 9 |
+| A recorded backtest, a promoted model | week 9 |
 | A deployed server (Modal) | week 9 |
 
 The model reads nothing from the earnings call. Seven numbers per event,
@@ -38,8 +38,8 @@ reading the call does far better, and is the subject of FINM 33200.
 3. **Features** (`src/features.py`): seven point-in-time features per event,
    each lagged by the publication lag of the source it will be served from.
 4. **Backtest** (`src/backtest.py`): a walk-forward over 43 quarters for
-   every model in `ARMS`, scored the organizers' way, each run logged to
-   MLflow.
+   every model in `ARMS`, scored the organizers' way, with the results
+   in `_output/backtest/`.
 5. **Production model** (`src/train_production.py`): the chosen recipe,
    refit on every event, written to `_output/model/` as JSON with a manifest.
 6. The three guides (`src/*_ipynb.py`) and the tests.
@@ -56,7 +56,6 @@ Not run by default:
 uv sync
 cp .env.example .env      # your WRDS username; the password is in ~/.pgpass, as in HW 1
 uv run doit
-uv run mlflow ui --backend-store-uri sqlite:///_output/mlflow.db   # the run log
 ```
 
 The first build takes about five minutes, most of it the CRSP pull.

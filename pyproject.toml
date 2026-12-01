@@ -1,7 +1,7 @@
 [project]
 name = "case-study-explaining-markets"
 version = "0.1.0"
-description = "A pipeline-built entry for the Explaining Markets competition: point-in-time features from CRSP and I/B/E/S, a walk-forward backtest tracked with MLflow, and a webhook served on Modal"
+description = "A pipeline-built entry for the Explaining Markets competition: point-in-time features from CRSP and I/B/E/S, a walk-forward backtest, and a webhook served on Modal"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 # The same pins as HW 1 to HW 3 where the packages overlap, so one environment
@@ -17,9 +17,8 @@ dependencies = [
     "plotly==7.1.0",
     # Data sources
     "wrds==3.5.0",
-    # Models and experiment tracking
+    # Models
     "scikit-learn>=1.6,<2",
-    "mlflow>=3.1,<4",
     # Pipeline and configuration
     "doit==0.37.0",
     "python-decouple==3.8",

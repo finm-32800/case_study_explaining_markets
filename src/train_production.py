@@ -12,8 +12,6 @@ writes two files to ``_output/model/``:
   fingerprint, the git commit, the training window, how many events, and the
   backtest score of the same recipe. This is the model card's raw material.
 
-It is logged to MLflow as a run of its own, tagged ``stage=production``.
-
 Promotion is a separate, deliberate step: copy ``_output/model/`` into
 ``serving/model/``, commit, deploy (``serving/README.md``). ``doit`` never
 deploys.
@@ -75,14 +73,6 @@ def main():
     (MODEL_DIR / "model.json").write_text(json.dumps(model))
     (MODEL_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
-    mlflow = backtest.mlflow_setup()
-    with mlflow.start_run(run_name=f"production_{arm.name}"):
-        mlflow.log_params({"recipe": arm.name, "trained_through": END_DATE,
-                           "n_events": manifest["n_events"]})
-        mlflow.set_tags({"stage": "production", "data_fingerprint": manifest["data_fingerprint"],
-                         "git_commit": manifest["git_commit"]})
-        mlflow.log_metric("backtest_mean_delta_r2", manifest["backtest_mean_delta_r2"])
-        mlflow.log_artifacts(str(MODEL_DIR), artifact_path="model")
     coefs = ", ".join(f"{k} {v:+.3f}" for k, v in model["coef"].items())
     print(f"{arm.name}: {manifest['n_events']:,} events through {END_DATE}; {coefs}")
 

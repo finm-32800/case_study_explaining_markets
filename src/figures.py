@@ -58,11 +58,11 @@ def arm_bars(summary, arms, labels=None, title="Mean score by model", ax=None, h
     ax = ax or plt.subplots(figsize=(7, 0.45 * len(arms) + 1.2))[1]
     y = np.arange(len(arms))[::-1]
     colors = [GOOD if a == highlight else ACCENT for a in arms]
-    ax.barh(y, s["mean_delta_r2"] * 100, xerr=2 * s["se"] * 100, color=colors,
+    ax.barh(y, s["mean_delta_r2"], xerr=2 * s["se"], color=colors,
             error_kw={"ecolor": MUTED, "capsize": 3})
     ax.set_yticks(y, [labels.get(a, a) if labels else a for a in arms])
     ax.axvline(0, color=INK, lw=0.8)
-    ax.set_xlabel("mean ΔR² per quarter (percentage points), ±2 s.e.")
+    ax.set_xlabel("mean ΔR² per quarter, ±2 standard errors")
     ax.set_title(title)
     return ax
 
@@ -71,30 +71,30 @@ def quarterly_scores(quarterly, arm, ax=None):
     """The score of one arm, quarter by quarter."""
     q = quarterly[quarterly["arm"] == arm].reset_index(drop=True)
     ax = ax or plt.subplots(figsize=(9, 3.2))[1]
-    vals = q["delta_r2"] * 100
+    vals = q["delta_r2"]
     ax.bar(np.arange(len(q)), vals, color=np.where(vals >= 0, ACCENT, WARM), width=0.8)
-    ax.axhline(vals.mean(), color=INK, lw=1, ls="--", label=f"mean {vals.mean():.2f}")
+    ax.axhline(vals.mean(), color=INK, lw=1, ls="--", label=f"mean {vals.mean():.4f}")
     ticks = [i for i, x in enumerate(q["quarter"]) if x.endswith("Q1")]
     ax.set_xticks(ticks, [q["quarter"][i][:4] for i in ticks])
-    ax.set_ylabel("ΔR² (percentage points)")
-    ax.set_title(f"Walk-forward score each quarter: {arm}")
+    ax.set_ylabel("ΔR²")
+    ax.set_title(f"Score in each quarter of the backtest: {arm}")
     ax.legend(frameon=False)
     return ax
 
 
 def lag_sweep(summary, lag_arms, ax=None):
     """Mean score against the price lag: what fresher data is worth."""
-    lags = [int(a.removeprefix("ridge_all_lag")) if "lag" in a else 5 for a in lag_arms]
+    lags = [int(a.removeprefix("lag")) if a.startswith("lag") else 5 for a in lag_arms]
     s = summary.loc[lag_arms]
     order = np.argsort(lags)
     lags = np.array(lags)[order]
-    m = s["mean_delta_r2"].to_numpy()[order] * 100
-    e = 2 * s["se"].to_numpy()[order] * 100
+    m = s["mean_delta_r2"].to_numpy()[order]
+    e = 2 * s["se"].to_numpy()[order]
     ax = ax or plt.subplots(figsize=(6, 3.4))[1]
     ax.errorbar(lags, m, yerr=e, fmt="o-", color=ACCENT, ecolor=MUTED, capsize=3)
     ax.set_xticks(lags)
     ax.set_xlabel("price lag (trading days before the cutoff)")
-    ax.set_ylabel("mean ΔR² (pp), ±2 s.e.")
+    ax.set_ylabel("mean ΔR², ±2 standard errors")
     ax.set_title("The cost of stale prices")
     return ax
 
@@ -113,10 +113,10 @@ def coefficients(model, ax=None):
 def noise_by_sample_size(sizes, sds, ax=None):
     """The standard deviation of one quarter's score against its number of events."""
     ax = ax or plt.subplots(figsize=(6, 3.4))[1]
-    ax.plot(sizes, np.asarray(sds) * 100, "o-", color=ACCENT)
+    ax.plot(sizes, np.asarray(sds), "o-", color=ACCENT)
     ax.set_xscale("log")
     ax.set_xticks(sizes, [f"{n:,}" for n in sizes])
     ax.set_xlabel("events scored")
-    ax.set_ylabel("s.d. of ΔR² (pp)")
+    ax.set_ylabel("standard deviation of ΔR²")
     ax.set_title("How noisy is one leaderboard?")
     return ax

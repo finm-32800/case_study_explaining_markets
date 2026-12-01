@@ -71,8 +71,8 @@ that can log in to WRDS.
 
 ## Promoting a new model
 
-1. Change the recipe, run `uv run doit`, and compare the runs in MLflow
-   (`uv run mlflow ui --backend-store-uri sqlite:///_output/mlflow.db`).
+1. Change the recipe, run `uv run doit`, and compare the models in
+   `_output/backtest/summary.csv`.
 2. If the new recipe wins by more than the noise (the third guide), copy
    `_output/model/*.json` into the server's `model/` folder, commit, and
    redeploy. Write down what changed in the competition portal's model card.

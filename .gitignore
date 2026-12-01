@@ -256,7 +256,6 @@ src/z_scratch_pipeline_template.ipynb
 # pytest.ini would otherwise be caught by the *.ini rule above
 !pytest.ini
 
-# doit and MLflow state
+# doit state
 .doit-db.sqlite*
-mlruns/
 src/*.ipynb
